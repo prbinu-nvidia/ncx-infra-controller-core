@@ -27,7 +27,7 @@ pub(in crate::tests) mod tests {
         ComponentIdMatch,
     };
     use model::attestation::spdm::{
-        SpdmAttestationState, SpdmCancellationTarget, SpdmFailure, SpdmObjectId,
+        SpdmAttestationState, SpdmCancellationTarget, SpdmFailure, SpdmFailureReason, SpdmObjectId,
     };
     use model::attestation_scheduling::SchedulingOutcome;
     use model::controller_outcome::PersistentStateHandlerOutcome;
@@ -1455,9 +1455,9 @@ pub(in crate::tests) mod tests {
                 )
                 .await?;
                 let expected_state = if release_claim {
-                    SpdmAttestationState::Failed(SpdmFailure::unknown(
-                        "Exceeded redfish retry limit while attempting to collect evidence"
-                            .to_string(),
+                    SpdmAttestationState::Failed(SpdmFailure::new(
+                        SpdmFailureReason::RedfishRetriesExhausted,
+                        "Exceeded redfish retry limit while attempting to collect evidence",
                     ))
                 } else {
                     retry_state.clone()
@@ -1559,7 +1559,8 @@ pub(in crate::tests) mod tests {
                 scenario: "an earlier failure request bounds automatic cleanup",
                 initially_cancelling: true,
                 finish_collection: false,
-                operator_outcome: Some(SpdmAttestationState::Failed(SpdmFailure::unknown(
+                operator_outcome: Some(SpdmAttestationState::Failed(SpdmFailure::new(
+                    SpdmFailureReason::FailedByOperator,
                     "Failed by operator",
                 ))),
                 cancel_error: None,
@@ -1814,7 +1815,8 @@ pub(in crate::tests) mod tests {
                         last_redfish_failure_tstamp: None,
                     }
                 } else {
-                    SpdmAttestationState::Failed(SpdmFailure::unknown(
+                    SpdmAttestationState::Failed(SpdmFailure::new(
+                        SpdmFailureReason::EvidenceCollectionFailed,
                         "Timed out waiting for BMC evidence collection to stop",
                     ))
                 };
@@ -1995,7 +1997,10 @@ pub(in crate::tests) mod tests {
         let (machine_id, _dpu_id) = create_managed_host(&env).await.into();
         for case in cases {
             let expected_state = if case.fail {
-                SpdmAttestationState::Failed(SpdmFailure::unknown("Failed by operator"))
+                SpdmAttestationState::Failed(SpdmFailure::new(
+                    SpdmFailureReason::FailedByOperator,
+                    "Failed by operator",
+                ))
             } else {
                 SpdmAttestationState::Waived
             };
