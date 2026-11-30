@@ -29,7 +29,8 @@ use libredfish::Redfish;
 use libredfish::model::task::TaskState;
 use model::attestation::spdm::{
     CaCertificate, DeviceType, SlotInfo, SpdmAttestationState, SpdmCancellationTarget,
-    SpdmDeviceAttestation, SpdmHandlerError, SpdmMachineDeviceMetadata, SpdmObjectId, Verifier,
+    SpdmDeviceAttestation, SpdmFailure, SpdmHandlerError, SpdmMachineDeviceMetadata, SpdmObjectId,
+    Verifier,
 };
 use model::bmc_info::BmcInfo;
 use nras::{DeviceAttestationInfo, EvidenceCertificate, RawAttestationOutcome, VerifierClient};
@@ -151,7 +152,7 @@ impl SpdmAttestationStateHandler {
         // Read under the finalisation lock so a stale snapshot cannot choose the outcome.
         let next_state = match target {
             SpdmCancellationTarget::Fail => {
-                SpdmAttestationState::Failed("Failed by operator".to_string())
+                SpdmAttestationState::Failed(SpdmFailure::unknown("Failed by operator"))
             }
             SpdmCancellationTarget::Waive => SpdmAttestationState::Waived,
         };
@@ -343,10 +344,9 @@ impl StateHandler for SpdmAttestationStateHandler {
                     Ok(certificate) => certificate,
                     Err(PlatformError::Unsupported) => {
                         return Ok(StateHandlerOutcome::transition(
-                            SpdmAttestationState::Failed(
-                                "BMC does not provide a CA certificate for this component"
-                                    .to_string(),
-                            ),
+                            SpdmAttestationState::Failed(SpdmFailure::unknown(
+                                "BMC does not provide a CA certificate for this component",
+                            )),
                         ));
                     }
                     Err(error) => return Err(platform_error("fetch certificate", error)),
@@ -409,8 +409,9 @@ impl StateHandler for SpdmAttestationStateHandler {
                         .await?;
                         return Ok(
                             StateHandlerOutcome::transition(SpdmAttestationState::Failed(
-                                "Exceeded redfish retry limit while attempting to collect evidence"
-                                    .to_string(),
+                                SpdmFailure::unknown(
+                                    "Exceeded redfish retry limit while attempting to collect evidence",
+                                ),
                             ))
                             .with_txn(txn),
                         );
@@ -429,9 +430,9 @@ impl StateHandler for SpdmAttestationStateHandler {
                 let Some(url) = &snapshot.evidence_target else {
                     // This is an unrecoverable error due to db discrepancy.
                     return Ok(StateHandlerOutcome::transition(
-                        SpdmAttestationState::Failed(
-                            "Could not get evidence_target from DB".to_string(),
-                        ),
+                        SpdmAttestationState::Failed(SpdmFailure::unknown(
+                            "Could not get evidence_target from DB",
+                        )),
                     ));
                 };
                 // only try and obtain the lock if we don't already hold it
@@ -541,9 +542,9 @@ impl StateHandler for SpdmAttestationStateHandler {
                             )
                             .await?;
                             return Ok(StateHandlerOutcome::transition(
-                                SpdmAttestationState::Failed(
-                                    "Could not get evidence target from DB".to_string(),
-                                ),
+                                SpdmAttestationState::Failed(SpdmFailure::unknown(
+                                    "Could not get evidence target from DB",
+                                )),
                             )
                             .with_txn(txn));
                         };
@@ -660,7 +661,9 @@ impl StateHandler for SpdmAttestationStateHandler {
                         if *retry_count > 4 {
                             Ok(
                                 StateHandlerOutcome::transition(SpdmAttestationState::Failed(
-                                    "Too many retries triggering evidence collection".to_string(),
+                                    SpdmFailure::unknown(
+                                        "Too many retries triggering evidence collection",
+                                    ),
                                 ))
                                 .with_txn(txn),
                             )
@@ -726,13 +729,13 @@ impl StateHandler for SpdmAttestationStateHandler {
                 // Automatic recovery must fail rather than waive attestation if cleanup
                 // expires. Only a confirmed stop and remaining retries permit a new task.
                 let next_state = if timed_out {
-                    SpdmAttestationState::Failed(
-                        "Timed out waiting for BMC evidence collection to stop".to_string(),
-                    )
+                    SpdmAttestationState::Failed(SpdmFailure::unknown(
+                        "Timed out waiting for BMC evidence collection to stop",
+                    ))
                 } else if *retry_count > 4 {
-                    SpdmAttestationState::Failed(
-                        "Too many retries triggering evidence collection".to_string(),
-                    )
+                    SpdmAttestationState::Failed(SpdmFailure::unknown(
+                        "Too many retries triggering evidence collection",
+                    ))
                 } else {
                     SpdmAttestationState::TriggerEvidenceCollection {
                         retry_count: retry_count + 1,
@@ -768,10 +771,10 @@ impl StateHandler for SpdmAttestationStateHandler {
                     ))
                 } else {
                     Ok(StateHandlerOutcome::transition(
-                        SpdmAttestationState::Failed(format!(
+                        SpdmAttestationState::Failed(SpdmFailure::unknown(format!(
                             "Failed NRAS: {:#?}",
                             processed_response.devices
-                        )),
+                        ))),
                     ))
                 }
             }
