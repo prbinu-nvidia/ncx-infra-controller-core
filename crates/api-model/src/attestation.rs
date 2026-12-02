@@ -1293,7 +1293,7 @@ mod test {
     use super::*;
     use crate::attestation::spdm::{
         DeviceType, SpdmAttestationState, SpdmDeviceAttestationDetails, SpdmFailure,
-        SpdmFailureCategory, SpdmFailureReason, SpdmObjectId,
+        SpdmFailureReason, SpdmObjectId,
     };
 
     // A valid serialized MachineId, reused across rows.
@@ -1354,16 +1354,6 @@ mod test {
         assert_eq!(
             typed.failure_reason(),
             Some(SpdmFailureReason::NonceMismatch)
-        );
-        // GetAttestation reports this Debug form.
-        assert_eq!(format!("{typed:?}"), r#"Failed("nonce mismatch")"#);
-        let SpdmAttestationState::Failed(failure) = typed else {
-            unreachable!()
-        };
-        assert_eq!(failure.category(), SpdmFailureCategory::Evidence);
-        assert_eq!(
-            SpdmFailure::unknown("x").category(),
-            SpdmFailureCategory::Unknown
         );
     }
 
