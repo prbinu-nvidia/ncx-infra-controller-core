@@ -469,9 +469,19 @@ fn from_component_integrity(
     }
 }
 
+/// A standing waiver lets the host's lifecycle continue past an attestation failure.
+fn has_standing_waiver(mh_snapshot: &ManagedHostStateSnapshot) -> bool {
+    mh_snapshot
+        .host_snapshot
+        .config
+        .attestation_standing_waiver
+        .is_some()
+}
+
 /// Continue past SPDM when selected attesters have passed or been cancelled, or
-/// attestation is disabled or selects no work. The destination follows
-/// [`FailureDetails::source`] without scheduling another attestation.
+/// failed under a standing waiver, or attestation is disabled or selects no
+/// work. The destination follows [`FailureDetails::source`] without scheduling
+/// another attestation.
 pub(crate) async fn handle_spdm_attestation_failed_recovery(
     ctx: &mut StateHandlerContext<'_, MachineStateHandlerContextObjects>,
     host_machine_id: &MachineId,
@@ -507,15 +517,17 @@ pub(crate) async fn handle_spdm_attestation_failed_recovery(
     // Cancellation waives attestation; a pass satisfies it. Neither needs a new job.
     // Disabled attestation and an empty selection follow scheduling's skip path.
     let should_advance = selected_device_ids.is_empty()
-        || matches!(
-            db::attestation::spdm::list_single_machine_attestation_status(
-                &mut txn,
-                host_machine_id,
-                Some(&selected_device_ids),
-            )
-            .await?,
-            SpdmAttestationStatus::Passed | SpdmAttestationStatus::Waived
-        );
+        || match db::attestation::spdm::list_single_machine_attestation_status(
+            &mut txn,
+            host_machine_id,
+            Some(&selected_device_ids),
+        )
+        .await?
+        {
+            SpdmAttestationStatus::Passed | SpdmAttestationStatus::Waived => true,
+            SpdmAttestationStatus::Failed => has_standing_waiver(mh_snapshot),
+            SpdmAttestationStatus::InProgress => false,
+        };
     if !should_advance {
         return Ok(StateHandlerOutcome::do_nothing());
     }
@@ -647,6 +659,9 @@ pub(crate) async fn handle_spdm_poll_state(
 
     match attestation_status {
         SpdmAttestationStatus::Passed | SpdmAttestationStatus::Waived => {
+            Ok(StateHandlerOutcome::transition(next_skip_state).with_txn(txn))
+        }
+        SpdmAttestationStatus::Failed if has_standing_waiver(mh_snapshot) => {
             Ok(StateHandlerOutcome::transition(next_skip_state).with_txn(txn))
         }
         SpdmAttestationStatus::Failed => {
