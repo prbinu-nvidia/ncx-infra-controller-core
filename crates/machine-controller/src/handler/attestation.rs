@@ -526,7 +526,10 @@ pub(crate) async fn handle_spdm_attestation_failed_recovery(
         {
             SpdmAttestationStatus::Passed | SpdmAttestationStatus::Waived => true,
             SpdmAttestationStatus::Failed => has_standing_waiver(mh_snapshot),
-            SpdmAttestationStatus::InProgress => false,
+            // Job results never produce the last two.
+            SpdmAttestationStatus::InProgress
+            | SpdmAttestationStatus::NotAttested
+            | SpdmAttestationStatus::SpdmDisabled => false,
         };
     if !should_advance {
         return Ok(StateHandlerOutcome::do_nothing());
@@ -693,7 +696,10 @@ pub(crate) async fn handle_spdm_poll_state(
             })
             .with_txn(txn))
         }
-        SpdmAttestationStatus::InProgress => Ok(StateHandlerOutcome::do_nothing()),
+        // Job results never produce the last two.
+        SpdmAttestationStatus::InProgress
+        | SpdmAttestationStatus::NotAttested
+        | SpdmAttestationStatus::SpdmDisabled => Ok(StateHandlerOutcome::do_nothing()),
     }
 }
 
